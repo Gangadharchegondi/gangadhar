@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Code Attendance System</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- QR Code generation library -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <!-- QR Code scanning library -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Custom style for the video feed to make it look clean */
+        #qr-reader video {
+            width: 100% !important;
+            height: auto !important;
+            border-radius: 0.5rem;
+            border: 1px solid #e5e7eb;
+        }
+
+        /* Simple animation for new log entries */
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .new-entry {
+            animation: fadeIn 0.5s ease-out;
+        }
+
+        #qr-reader__dashboard_section_csr>div>button {
+            background-color: #4f46e5 !important;
+            color: white !important;
+            border-radius: 0.375rem !important;
+            padding: 0.5rem 1rem !important;
+            font-weight: 500 !important;
+            margin-top: 1rem !important;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 text-gray-800 flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-7xl mx-auto bg-white rounded-2xl shadow-lg p-6 md:p-8 space-y-8">
+
+        <!-- Header -->
+        <div class="text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-indigo-600">QR Code Attendance System</h1>
+            <p class="text-gray-500 mt-2">Generate, scan, and log attendance in real-time.</p>
+        </div>
+
+        <!-- Main Content: Generator, Scanner, and Log in a single grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+            <!-- Column 1: QR Code Generator -->
+            <div class="bg-gray-100 p-6 rounded-xl">
+                <h2 class="text-2xl font-semibold mb-4 text-center">1. Generate QR Code</h2>
+                <div class="space-y-4">
+                    <input type="text" id="qr-text" placeholder="Enter ID (e.g., student_12345)"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none transition">
+                    <button id="generate-btn"
+                        class="w-full bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-transform transform hover:scale-105">
+                        Generate
+                    </button>
+                </div>
+                <div id="qrcode-container"
+                    class="mt-4 flex flex-col items-center justify-center p-4 bg-white rounded-lg min-h-[200px]">
+                    <p id="placeholder-text" class="text-gray-400">Your QR code will appear here</p>
+                    <div id="qrcode" class="flex justify-center"></div>
+                    <a id="download-link"
+                        class="hidden mt-4 bg-green-500 text-white font-semibold py-2 px-4 rounded-lg hover:bg-green-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition"
+                        download="qrcode.png">Download QR Code</a>
+                </div>
+            </div>
+
+            <!-- Column 2: QR Code Scanner -->
+            <div class="bg-gray-100 p-6 rounded-xl">
+                <h2 class="text-2xl font-semibold mb-4 text-center">2. Scan for Attendance</h2>
+                <div id="qr-reader" class="w-full bg-white rounded-lg p-2"></div>
+                <div id="qr-scan-result" class="mt-2 text-center font-medium"></div>
+            </div>
+
+            <!-- Column 3: Attendance Log -->
+            <div class="bg-gray-100 p-6 rounded-xl">
+                <h2 class="text-2xl font-semibold mb-4 text-center">3. Attendance Log</h2>
+                <div class="overflow-auto max-h-96 bg-white rounded-lg">
+                    <table class="w-full text-left">
+                        <thead class="sticky top-0 bg-gray-100 z-10">
+                            <tr>
+                                <th class="p-3 font-semibold text-sm">Participant ID</th>
+                                <th class="p-3 font-semibold text-sm">Timestamp</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendance-log">
+                            <tr id="no-records-row">
+                                <td colspan="2" class="p-4 text-center text-gray-400">No attendance records yet.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <script>
+        // DOM Elements
+        const generateBtn = document.getElementById('generate-btn');
+        const qrTextInput = document.getElementById('qr-text');
+        const qrcodeContainer = document.getElementById('qrcode');
+        const placeholderText = document.getElementById('placeholder-text');
+        const downloadLink = document.getElementById('download-link');
+        const attendanceLog = document.getElementById('attendance-log');
+        const noRecordsRow = document.getElementById('no-records-row');
+
+        let qrCodeInstance = null; // To hold the QRCode object
+
+        // --- 1. QR CODE GENERATION ---
+        generateBtn.addEventListener('click', () => {
+            const text = qrTextInput.value.trim();
+            if (text) {
+                // Clear previous QR code
+                qrcodeContainer.innerHTML = '';
+                if (qrCodeInstance) {
+                    qrCodeInstance.clear();
+                }
+
+                // Create new QR code
+                qrCodeInstance = new QRCode(qrcodeContainer, {
+                    text: text,
+                    width: 180,
+                    height: 180,
+                    colorDark: "#000000",
+                    colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.H
+                });
+
+                placeholderText.classList.add('hidden');
+                downloadLink.classList.remove('hidden');
+
+                // Create download link for the QR code
+                setTimeout(() => {
+                    const canvas = qrcodeContainer.querySelector('canvas');
+                    if (canvas) {
+                        downloadLink.href = canvas.toDataURL('image/png');
+                    } else {
+                        const img = qrcodeContainer.querySelector('img');
+                        downloadLink.href = img.src;
+                    }
+                }, 50);
+
+            } else {
+                alert("Please enter some text to generate a QR code.");
+            }
+        });
+
+        // --- 2. QR CODE SCANNING ---
+        function onScanSuccess(decodedText, decodedResult) {
+            // Handle the scanned code.
+            console.log(`Code matched = ${decodedText}`, decodedResult);
+            addAttendanceRecord(decodedText);
+
+            // Briefly show success message
+            const resultEl = document.getElementById('qr-scan-result');
+            resultEl.textContent = `Success! Scanned: ${decodedText}`;
+            resultEl.style.color = 'green';
+            setTimeout(() => {
+                resultEl.textContent = '';
+            }, 3000);
+        }
+
+        function onScanFailure(error) {
+            // handle scan failure, usually better to ignore and keep scanning.
+            // console.warn(`Code scan error = ${error}`);
+        }
+
+        // Initialize the scanner
+        let html5QrcodeScanner = new Html5QrcodeScanner(
+            "qr-reader",
+            { fps: 10, qrbox: { width: 250, height: 250 } },
+            /* verbose= */ false);
+        html5QrcodeScanner.render(onScanSuccess, onScanFailure);
+
+
+        // --- 3. ATTENDANCE LOGGING ---
+        const loggedEntries = new Set(); // To prevent duplicate entries from rapid scans
+
+        function addAttendanceRecord(id) {
+            if (loggedEntries.has(id)) {
+                // Optional: Notify user that this ID has already been scanned recently
+                console.log(`ID ${id} already logged.`);
+                return;
+            }
+
+            // Hide the 'no records' row if it's visible
+            if (noRecordsRow) {
+                noRecordsRow.style.display = 'none';
+            }
+
+            const timestamp = new Date();
+            const formattedTime = timestamp.toLocaleDateString('en-US', {
+                year: 'numeric', month: 'short', day: 'numeric',
+                hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+
+            const newRow = document.createElement('tr');
+            newRow.classList.add('border-b', 'border-gray-200', 'new-entry');
+            newRow.innerHTML = `
+                <td class="p-3">${id}</td>
+                <td class="p-3">${formattedTime}</td>
+            `;
+
+            // Add to the top of the list
+            attendanceLog.prepend(newRow);
+
+            // Add to the set to track duplicates
+            loggedEntries.add(id);
+
+            // Optional: Remove from the set after a while to allow re-scanning later
+            setTimeout(() => {
+                loggedEntries.delete(id);
+            }, 60000); // e.g., allow re-scan after 1 minute
+        }
+    </script>
+</body>
+</html>
